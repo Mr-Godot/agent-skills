@@ -1,0 +1,662 @@
+#!/usr/bin/env python3
+"""CLI launcher, profile manager, and health checker for Herdr project sessions."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+VERSION = "1.0.0"
+
+SUPPORTED_KINDS = frozenset({
+    "pi", "claude", "codex", "gemini", "cursor", "devin", "agy", "cline",
+    "omp", "mastracode", "opencode", "copilot", "kimi", "kiro", "droid",
+    "amp", "grok", "hermes", "kilo", "qodercli", "qwen", "letta", "maki",
+    "muse",
+})
+
+DEFAULT_REQUIRE_APPROVAL_KINDS = ["hermes"]
+
+PROJECT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+AGENT_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+
+HERDR_ENV_VARS = (
+    "HERDR_SOCKET_PATH",
+    "HERDR_CLIENT_SOCKET_PATH",
+    "HERDR_PANE_ID",
+    "HERDR_WORKSPACE_ID",
+    "HERDR_TAB_ID",
+    "HERDR_SESSION",
+)
+
+DEFAULT_OPERATOR_TEMPLATE = """# Project operator: {project}
+
+You are the operator of the named Herdr session `{project}`. Read `profile.json`, `OPERATOR.md`, and `decisions.md` before taking action. Wait for the user to assign work; startup is an inspection, not permission to change code.
+
+## Scope and ownership
+
+- **Project**: {project}
+- **Code owner**: (fill in)
+- **Docs / release owner**: (fill in)
+- **Active objective**: (fill in)
+
+## Working agreements
+
+1. Target only `$HERDR_SESSION` (`{project}`). Never start, prompt, read, or close agents in any other session.
+2. Isolate parallel edits to the same repository in separate Git worktrees. Never run `git stash` in shared worktree repos.
+3. Give each specialist one bounded brief (goal, permitted files, dirty work to keep, sandbox limits, tests, stop conditions).
+4. Verify every completed task by observable effect (diffs, files, test runs), never from a summary alone.
+5. Never answer login, trust, hooks, or permission dialogs for another agent; escalate the exact text to the user.
+"""
+
+DEFAULT_DECISIONS_TEMPLATE = """# Decision log: {project}
+
+Record lasting architectural, scope, and model/quota routing decisions here.
+
+## Model and quota routing
+
+- **Operator**: `{operator_kind}`
+- **Default builder**: (set active harness/model here rather than hardcoding in SKILL.md)
+- **Restricted / non-ZDR rules**: never send secrets, `.env`, credentials, or private user data to non-ZDR harnesses.
+
+## Decisions
+
+| # | Date | Decision | Rationale | Owner |
+|---|---|---|---|---|
+| 1 | {today} | Initialized `{project}` operator profile | Standardized multi-agent session layout | user |
+"""
+
+
+def get_operator_home() -> Path:
+    env_home = os.environ.get("HERDR_OPERATOR_HOME")
+    if env_home:
+        return Path(env_home).expanduser()
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    if xdg:
+        return Path(xdg).expanduser() / "herdr-operator"
+    return Path.home() / ".config" / "herdr-operator"
+
+
+def get_profiles_dir(home: Path | None = None) -> Path:
+    return (home or get_operator_home()) / "profiles"
+
+
+def get_runtime_dir(home: Path | None = None) -> Path:
+    return (home or get_operator_home()) / "runtime"
+
+
+def valid_project_name(name: str) -> str:
+    if not PROJECT_NAME_RE.fullmatch(name) or ".." in name:
+        raise ValueError(
+            "Invalid project name. Use 1-64 characters: letters, digits, dots, underscores, or hyphens."
+        )
+    return name
+
+
+def valid_agent_name(name: str) -> str:
+    if not AGENT_NAME_RE.fullmatch(name):
+        raise ValueError(
+            "Invalid area/agent name. Must match [a-z][a-z0-9_-]{0,31}."
+        )
+    return name
+
+
+def valid_kind(kind: str, allow_unknown: bool = False) -> str:
+    if not allow_unknown and kind not in SUPPORTED_KINDS:
+        known = ", ".join(sorted(SUPPORTED_KINDS))
+        raise ValueError(
+            f"Unknown agent kind '{kind}'. Supported kinds: {known}. "
+            "Pass --allow-unknown-kind to override."
+        )
+    return kind
+
+
+def resolve_path(value: str) -> Path:
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else (Path.home() / path)
+
+
+def find_profile_dir(project: str, home: Path | None = None) -> Path:
+    valid_project_name(project)
+    profiles = get_profiles_dir(home)
+    exact = profiles / project
+    if exact.is_dir():
+        return exact
+    lower = profiles / project.lower()
+    if lower.is_dir():
+        return lower
+    return exact
+
+
+def load_profile(project: str, home: Path | None = None) -> tuple[Path, dict]:
+    directory = find_profile_dir(project, home)
+    profile_path = directory / "profile.json"
+    if not profile_path.is_file():
+        raise ValueError(
+            f"Profile not found: {profile_path}. Run `herdr-operator init {project} --root <dir>` first."
+        )
+    try:
+        data = json.loads(profile_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON in {profile_path}: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("areas"), dict):
+        raise ValueError(f"Invalid profile schema in {profile_path}: missing 'areas' object.")
+    return directory, data
+
+
+def save_profile(directory: Path, data: dict) -> None:
+    (directory / "profile.json").write_text(
+        json.dumps(data, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def check_cross_session_guard(target_session: str, allow_cross_session: bool) -> None:
+    active_session = os.environ.get("HERDR_SESSION", "").strip()
+    in_herdr = os.environ.get("HERDR_ENV", "").strip() == "1"
+    if in_herdr and active_session and active_session.lower() != target_session.lower():
+        if not allow_cross_session:
+            raise RuntimeError(
+                f"Cross-session guard blocked: current $HERDR_SESSION is '{active_session}', "
+                f"cannot target '{target_session}' (Rule 0a). "
+                "Run from outside Herdr, or pass --allow-cross-session explicitly."
+            )
+
+
+def collection(response: dict, field: str) -> list:
+    result = response.get("result", {})
+    if isinstance(result, dict):
+        return result.get(field, [])
+    if isinstance(result, list):
+        return result
+    return []
+
+
+class HerdrSession:
+    def __init__(self, name: str, home: Path | None = None, binary: str | None = None):
+        self.binary = binary or shutil.which("herdr")
+        if not self.binary:
+            raise RuntimeError("`herdr` binary was not found on PATH. Install Herdr from https://herdr.dev.")
+        self.name = valid_project_name(name)
+        self.home = home or get_operator_home()
+        self.env = os.environ.copy()
+        for key in HERDR_ENV_VARS:
+            self.env.pop(key, None)
+
+    def call(self, *args: str, timeout: int = 15) -> dict:
+        result = subprocess.run(
+            [self.binary, "--session", self.name, *args],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(result.stderr.strip() or result.stdout.strip() or f"herdr exited {result.returncode}")
+        return json.loads(result.stdout) if result.stdout.strip() else {}
+
+    def is_running(self) -> bool:
+        try:
+            self.call("workspace", "list")
+            return True
+        except RuntimeError as exc:
+            message = str(exc).lower()
+            if any(w in message for w in ("not running", "not found", "no such", "connection refused")):
+                return False
+            raise
+
+    def ensure_server(self, cwd: Path) -> None:
+        if self.is_running():
+            return
+        logdir = get_runtime_dir(self.home) / self.name
+        logdir.mkdir(parents=True, exist_ok=True)
+        logpath = logdir / "server.log"
+        with logpath.open("a", encoding="utf-8") as log:
+            kwargs: dict = (
+                {"start_new_session": True}
+                if os.name != "nt"
+                else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
+            )
+            process = subprocess.Popen(
+                [self.binary, "--session", self.name, "server"],
+                cwd=str(cwd),
+                env=self.env,
+                stdout=log,
+                stderr=log,
+                **kwargs,
+            )
+        for _ in range(100):
+            if process.poll() is not None:
+                raise RuntimeError(f"Herdr server exited immediately. Inspect {logpath}")
+            if self.is_running():
+                return
+            time.sleep(0.1)
+        raise RuntimeError(f"Herdr server did not become ready in time. Inspect {logpath}")
+
+
+def ensure_workspace(session: HerdrSession, label: str, cwd: Path) -> str:
+    workspaces = collection(session.call("workspace", "list"), "workspaces")
+    matches = [w for w in workspaces if w.get("label") == label or w.get("name") == label]
+    if len(matches) > 1:
+        raise RuntimeError(f"Duplicate workspace label in session '{session.name}': {label}")
+    if matches:
+        wid = matches[0].get("workspace_id") or matches[0].get("id")
+        panes = collection(session.call("pane", "list", "--workspace", wid), "panes")
+        if not panes:
+            raise RuntimeError(f"Existing workspace '{label}' has no panes.")
+        return panes[0]["pane_id"]
+    result = session.call("workspace", "create", "--label", label, "--cwd", str(cwd), "--no-focus")
+    return result["result"]["root_pane"]["pane_id"]
+
+
+def start_agent(
+    session: HerdrSession,
+    name: str,
+    pane: str,
+    kind: str,
+    args: list[str] | tuple[str, ...] = (),
+    require_approval_kinds: set[str] | frozenset[str] = frozenset(DEFAULT_REQUIRE_APPROVAL_KINDS),
+) -> str:
+    valid_agent_name(name)
+    if kind in require_approval_kinds:
+        raise RuntimeError(
+            f"Agent kind '{kind}' requires explicit user approval in chat per profile policy "
+            "(require_approval_kinds). Start it manually after confirming approval."
+        )
+    agents = collection(session.call("agent", "list"), "agents")
+    for agent in agents:
+        if agent.get("name") == name:
+            if agent.get("pane_id") != pane:
+                raise RuntimeError(f"Agent name '{name}' is already running in another pane ({agent.get('pane_id')}).")
+            existing_kind = agent.get("agent") or agent.get("kind")
+            if existing_kind and existing_kind != kind:
+                raise RuntimeError(
+                    f"Existing agent '{name}' uses kind '{existing_kind}' instead of '{kind}'; preserved."
+                )
+            return "already running"
+    cmd = ["agent", "start", name, "--kind", kind, "--pane", pane, "--timeout", "30000"]
+    if args:
+        cmd.extend(["--", *args])
+    session.call(*cmd, timeout=45)
+    return "started"
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    project = valid_project_name(args.project)
+    area_name = valid_agent_name(args.area)
+    kind = valid_kind(args.kind, allow_unknown=args.allow_unknown_kind)
+    root = resolve_path(args.root)
+    if not root.is_dir():
+        raise ValueError(f"Project root directory does not exist: {root}")
+    directory = get_profiles_dir() / project
+    if directory.exists():
+        raise ValueError(f"Profile already exists at {directory}; preserved.")
+    directory.mkdir(parents=True)
+    profile = {
+        "schema_version": 1,
+        "name": project,
+        "operator": kind,
+        "operator_name": "operator",
+        "require_approval_kinds": list(DEFAULT_REQUIRE_APPROVAL_KINDS),
+        "areas": {
+            area_name: {
+                "cwd": str(root),
+                "kind": kind,
+                "args": [],
+            }
+        },
+    }
+    save_profile(directory, profile)
+    today = time.strftime("%Y-%m-%d")
+    (directory / "OPERATOR.md").write_text(
+        DEFAULT_OPERATOR_TEMPLATE.format(project=project), encoding="utf-8"
+    )
+    (directory / "decisions.md").write_text(
+        DEFAULT_DECISIONS_TEMPLATE.format(project=project, operator_kind=kind, today=today),
+        encoding="utf-8",
+    )
+    stub = "Read OPERATOR.md, profile.json, and decisions.md in this directory before acting.\n"
+    for entry_file in ("CLAUDE.md", "AGENTS.md", "GEMINI.md"):
+        (directory / entry_file).write_text(stub, encoding="utf-8")
+    print(f"Created profile: {directory}")
+    return 0
+
+
+def cmd_area_add(args: argparse.Namespace) -> int:
+    directory, profile = load_profile(args.project)
+    area = valid_agent_name(args.area)
+    kind = valid_kind(args.kind, allow_unknown=args.allow_unknown_kind)
+    cwd = resolve_path(args.cwd)
+    if not cwd.is_dir():
+        raise ValueError(f"Area directory does not exist: {cwd}")
+    entry: dict = {"cwd": str(cwd), "kind": kind, "args": list(args.agent_args or [])}
+    if args.label:
+        entry["label"] = args.label
+    profile["areas"][area] = entry
+    save_profile(directory, profile)
+    print(f"Saved area '{area}' ({kind}) -> {cwd}")
+    return 0
+
+
+def cmd_area_rm(args: argparse.Namespace) -> int:
+    directory, profile = load_profile(args.project)
+    if args.area not in profile["areas"]:
+        raise ValueError(f"Area '{args.area}' does not exist in profile '{args.project}'.")
+    del profile["areas"][args.area]
+    save_profile(directory, profile)
+    print(f"Removed area '{args.area}' from profile '{args.project}' (running agents untouched).")
+    return 0
+
+
+def cmd_up(args: argparse.Namespace) -> int:
+    check_cross_session_guard(args.project, allow_cross_session=args.allow_cross_session)
+    directory, profile = load_profile(args.project)
+    operator_kind = args.operator or profile.get("operator") or profile.get("coordinator") or "claude"
+    valid_kind(operator_kind, allow_unknown=args.allow_unknown_kind)
+    operator_name = profile.get("operator_name", "operator")
+    approval_kinds = set(profile.get("require_approval_kinds", DEFAULT_REQUIRE_APPROVAL_KINDS))
+    areas = profile["areas"]
+
+    if args.start and args.start not in areas:
+        raise ValueError(f"Profile '{args.project}' has no work area named '{args.start}'.")
+    if not args.layout_only and operator_kind in approval_kinds:
+        raise ValueError(
+            f"Operator kind '{operator_kind}' requires prior user approval (require_approval_kinds)."
+        )
+    if args.start and areas[args.start]["kind"] in approval_kinds:
+        raise ValueError(
+            f"Area '{args.start}' uses kind '{areas[args.start]['kind']}', which requires prior user approval."
+        )
+
+    for area_name, spec in areas.items():
+        cwd = resolve_path(spec["cwd"])
+        if not cwd.is_dir():
+            raise ValueError(f"Directory for area '{area_name}' is missing: {cwd}")
+
+    session_name = profile.get("name", args.project)
+    session = HerdrSession(session_name)
+    session.ensure_server(directory)
+    op_pane = ensure_workspace(session, "Operator", directory)
+    area_panes = {
+        name: ensure_workspace(session, spec.get("label") or name.title(), resolve_path(spec["cwd"]))
+        for name, spec in areas.items()
+    }
+
+    if not args.layout_only:
+        result = start_agent(session, operator_name, op_pane, operator_kind, require_approval_kinds=approval_kinds)
+        if profile.get("operator") != operator_kind:
+            profile["operator"] = operator_kind
+            save_profile(directory, profile)
+        print(f"Operator ({operator_name}): {result}")
+        if args.start:
+            spec = areas[args.start]
+            spec_result = start_agent(
+                session,
+                args.start,
+                area_panes[args.start],
+                spec["kind"],
+                spec.get("args", []),
+                require_approval_kinds=approval_kinds,
+            )
+            print(f"{args.start}: {spec_result}")
+
+    print(f"Session: {session_name}")
+    if not args.detach:
+        current = session.call("pane", "get", op_pane)["result"]["pane"]
+        session.call("workspace", "focus", current["workspace_id"])
+        os.execv(session.binary, [session.binary, "--session", session_name])
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    directory, profile = load_profile(args.project)
+    session_name = profile.get("name", args.project)
+    session = HerdrSession(session_name)
+    running = session.is_running()
+    workspaces = collection(session.call("workspace", "list"), "workspaces") if running else []
+    agents = collection(session.call("agent", "list"), "agents") if running else []
+
+    by_name = {a.get("name"): a for a in agents if a.get("name")}
+    area_rows = []
+    for name, spec in profile["areas"].items():
+        live = by_name.get(name)
+        area_rows.append({
+            "area": name,
+            "cwd": str(resolve_path(spec["cwd"])),
+            "kind": spec["kind"],
+            "cwd_exists": resolve_path(spec["cwd"]).is_dir(),
+            "live": live is not None,
+            "status": live.get("status") if live else "stopped",
+            "pane_id": live.get("pane_id") if live else None,
+        })
+
+    payload = {
+        "project": session_name,
+        "profile_dir": str(directory),
+        "server_running": running,
+        "workspace_count": len(workspaces),
+        "agent_count": len(agents),
+        "areas": area_rows,
+        "other_agents": [
+            {"name": a.get("name"), "status": a.get("status"), "pane_id": a.get("pane_id")}
+            for a in agents
+            if a.get("name") not in profile["areas"]
+        ],
+    }
+
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    print(f"Project: {session_name} ({'running' if running else 'stopped'})")
+    print(f"Profile: {directory}")
+    print(f"Workspaces: {len(workspaces)} | Live agents: {len(agents)}")
+    print("\n# | Area | Kind | Status | Path")
+    for idx, row in enumerate(area_rows, start=1):
+        missing = "" if row["cwd_exists"] else " [MISSING]"
+        print(f"{idx} | {row['area']} | {row['kind']} | {row['status']} | {row['cwd']}{missing}")
+    if payload["other_agents"]:
+        print("\nOther live agents in session:")
+        for agent in payload["other_agents"]:
+            print(f"- {agent['name'] or '(unnamed)'} [{agent['status']}] ({agent['pane_id']})")
+    return 0
+
+
+def evaluate_doctor(project: str | None = None, home: Path | None = None) -> dict:
+    checks: list[dict] = []
+
+    herdr_bin = shutil.which("herdr")
+    if herdr_bin:
+        ver = subprocess.run([herdr_bin, "--version"], capture_output=True, text=True, timeout=5)
+        checks.append({
+            "check": "herdr_binary",
+            "ok": ver.returncode == 0,
+            "detail": (ver.stdout.strip() or ver.stderr.strip() or herdr_bin),
+        })
+    else:
+        checks.append({"check": "herdr_binary", "ok": False, "detail": "herdr not found on PATH"})
+
+    profiles_dir = get_profiles_dir(home)
+    checks.append({
+        "check": "profiles_dir",
+        "ok": profiles_dir.is_dir(),
+        "detail": str(profiles_dir),
+    })
+
+    targets: list[str] = []
+    if project:
+        targets = [project]
+    elif profiles_dir.is_dir():
+        targets = sorted(p.name for p in profiles_dir.iterdir() if p.is_dir() and (p / "profile.json").is_file())
+
+    for name in targets:
+        try:
+            directory, data = load_profile(name, home)
+        except ValueError as exc:
+            checks.append({"check": f"profile:{name}", "ok": False, "detail": str(exc)})
+            continue
+
+        checks.append({"check": f"profile:{name}:json", "ok": True, "detail": str(directory / "profile.json")})
+        has_doc = (directory / "OPERATOR.md").is_file() or (directory / "COORDINATOR.md").is_file()
+        checks.append({
+            "check": f"profile:{name}:rules_doc",
+            "ok": has_doc,
+            "detail": "OPERATOR.md or COORDINATOR.md present" if has_doc else "Missing OPERATOR.md",
+        })
+
+        seen_labels: set[str] = set()
+        for area, spec in data["areas"].items():
+            try:
+                valid_agent_name(area)
+                name_ok = True
+                name_msg = "valid"
+            except ValueError as exc:
+                name_ok = False
+                name_msg = str(exc)
+            checks.append({"check": f"profile:{name}:area:{area}:name", "ok": name_ok, "detail": name_msg})
+
+            cwd = resolve_path(spec.get("cwd", ""))
+            checks.append({
+                "check": f"profile:{name}:area:{area}:cwd",
+                "ok": bool(spec.get("cwd")) and cwd.is_dir(),
+                "detail": str(cwd),
+            })
+
+            label = (spec.get("label") or area.title()).lower()
+            dup = label in seen_labels
+            seen_labels.add(label)
+            checks.append({
+                "check": f"profile:{name}:area:{area}:label_unique",
+                "ok": not dup,
+                "detail": f"label '{label}'" + (" duplicates another area" if dup else " is unique"),
+            })
+
+            kind = spec.get("kind", "")
+            checks.append({
+                "check": f"profile:{name}:area:{area}:kind",
+                "ok": kind in SUPPORTED_KINDS,
+                "detail": kind or "(missing)",
+            })
+
+    ok = all(c["ok"] for c in checks)
+    return {"ok": ok, "checks": checks}
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    report = evaluate_doctor(args.project)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        for idx, item in enumerate(report["checks"], start=1):
+            mark = "OK" if item["ok"] else "FAIL"
+            print(f"{idx}. [{mark}] {item['check']}: {item['detail']}")
+        print(f"\nResult: {'PASS' if report['ok'] else 'FAIL'}")
+    return 0 if report["ok"] else 1
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    profiles_dir = get_profiles_dir()
+    items = []
+    if profiles_dir.is_dir():
+        for child in sorted(profiles_dir.iterdir()):
+            pf = child / "profile.json"
+            if child.is_dir() and pf.is_file():
+                try:
+                    data = json.loads(pf.read_text(encoding="utf-8"))
+                    items.append({
+                        "name": data.get("name", child.name),
+                        "operator": data.get("operator") or data.get("coordinator") or "claude",
+                        "areas": sorted(data.get("areas", {}).keys()),
+                        "path": str(child),
+                    })
+                except json.JSONDecodeError:
+                    items.append({"name": child.name, "operator": "invalid", "areas": [], "path": str(child)})
+    if args.json:
+        print(json.dumps(items, indent=2))
+        return 0
+    if not items:
+        print(f"No profiles found in {profiles_dir}")
+        return 0
+    print("# | Project | Operator | Areas | Path")
+    for idx, item in enumerate(items, start=1):
+        print(f"{idx} | {item['name']} | {item['operator']} | {', '.join(item['areas'])} | {item['path']}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="herdr-operator",
+        description="Manage named Herdr project operator profiles and sessions safely.",
+    )
+    parser.add_argument("--version", action="version", version=f"herdr-operator {VERSION}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_init = sub.add_parser("init", help="Create a new project profile without starting it")
+    p_init.add_argument("project", help="Session/project name")
+    p_init.add_argument("--root", required=True, help="Primary repository or project directory")
+    p_init.add_argument("--area", default="main", help="Initial work area name (default: main)")
+    p_init.add_argument("--kind", default="claude", help="Default operator and area agent kind (default: claude)")
+    p_init.add_argument("--allow-unknown-kind", action="store_true", help="Allow an unlisted Herdr agent kind")
+    p_init.set_defaults(func=cmd_init)
+
+    p_area = sub.add_parser("area", help="Manage work areas in a project profile")
+    area_sub = p_area.add_subparsers(dest="area_cmd", required=True)
+
+    p_area_add = area_sub.add_parser("add", help="Add or update a work area")
+    p_area_add.add_argument("project")
+    p_area_add.add_argument("area")
+    p_area_add.add_argument("--cwd", required=True, help="Directory for this work area")
+    p_area_add.add_argument("--kind", default="claude", help="Agent kind for this area")
+    p_area_add.add_argument("--label", help="Optional Herdr workspace label")
+    p_area_add.add_argument("--allow-unknown-kind", action="store_true")
+    p_area_add.add_argument("--args", dest="agent_args", nargs="*", help="Extra CLI arguments passed after --")
+    p_area_add.set_defaults(func=cmd_area_add)
+
+    p_area_rm = area_sub.add_parser("rm", help="Remove a work area from profile.json")
+    p_area_rm.add_argument("project")
+    p_area_rm.add_argument("area")
+    p_area_rm.set_defaults(func=cmd_area_rm)
+
+    p_up = sub.add_parser("up", help="Start or attach a named project session")
+    p_up.add_argument("project")
+    p_up.add_argument("--operator", help="Override operator agent kind")
+    p_up.add_argument("--start", help="Start one named work area specialist")
+    p_up.add_argument("--layout-only", action="store_true", help="Create workspaces without starting agents")
+    p_up.add_argument("--detach", action="store_true", help="Do not attach the terminal TUI")
+    p_up.add_argument("--allow-cross-session", action="store_true", help="Override Rule 0a cross-session guard")
+    p_up.add_argument("--allow-unknown-kind", action="store_true")
+    p_up.set_defaults(func=cmd_up)
+
+    p_status = sub.add_parser("status", help="Compare profile areas against live Herdr state")
+    p_status.add_argument("project")
+    p_status.add_argument("--json", action="store_true")
+    p_status.set_defaults(func=cmd_status)
+
+    p_doctor = sub.add_parser("doctor", help="Validate Herdr binary, profile schemas, and paths")
+    p_doctor.add_argument("project", nargs="?")
+    p_doctor.add_argument("--json", action="store_true")
+    p_doctor.set_defaults(func=cmd_doctor)
+
+    p_list = sub.add_parser("list", help="List configured project profiles")
+    p_list.add_argument("--json", action="store_true")
+    p_list.set_defaults(func=cmd_list)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)

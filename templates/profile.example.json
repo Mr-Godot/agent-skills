@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "name": "acme-app",
+  "operator": "claude",
+  "operator_name": "operator",
+  "require_approval_kinds": ["hermes"],
+  "areas": {
+    "backend": {
+      "cwd": "~/code/acme-api",
+      "kind": "codex",
+      "label": "Backend",
+      "args": []
+    },
+    "web": {
+      "cwd": "~/code/acme-web",
+      "kind": "claude",
+      "label": "Web",
+      "args": []
+    },
+    "docs": {
+      "cwd": "~/code/acme-docs",
+      "kind": "gemini",
+      "label": "Docs",
+      "args": []
+    }
+  }
+}
