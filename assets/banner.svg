@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Mr-Godot Agent Skills banner">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="0%" r="75%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="65%" stop-color="#070b12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="320" rx="20" fill="#070b12"/>
+  <rect width="1200" height="320" rx="20" fill="url(#glow)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="19" fill="none" stroke="#94aece" stroke-opacity="0.2" stroke-width="1.5"/>
+
+  <!-- Subtle grid dots -->
+  <g fill="#94aece" fill-opacity="0.12">
+    <circle cx="64" cy="48" r="1.5"/><circle cx="96" cy="48" r="1.5"/><circle cx="128" cy="48" r="1.5"/>
+    <circle cx="1072" cy="48" r="1.5"/><circle cx="1104" cy="48" r="1.5"/><circle cx="1136" cy="48" r="1.5"/>
+  </g>
+
+  <!-- Eyebrow pill -->
+  <rect x="468" y="34" width="264" height="30" rx="15" fill="#0e1522" stroke="#38bdf8" stroke-opacity="0.45"/>
+  <circle cx="488" cy="49" r="4" fill="#34d399"/>
+  <text x="607" y="54" fill="#98abc4" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" font-weight="600" text-anchor="middle" letter-spacing="0.06em">OPEN-SOURCE AGENT SKILLS</text>
+
+  <!-- Main Title -->
+  <text x="600" y="122" fill="#eef4fc" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="46" font-weight="800" text-anchor="middle" letter-spacing="-0.02em">Mr-Godot / agent-skills</text>
+  <rect x="470" y="138" width="260" height="3" rx="1.5" fill="url(#accent)"/>
+
+  <!-- Subtitle -->
+  <text x="600" y="176" fill="#98abc4" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="18" text-anchor="middle">Drop-in playbooks, validators, and zero-dep CLIs for Claude Code, Codex, Antigravity, Gemini CLI, and OpenCode.</text>
+
+  <!-- 6 Skill Pills -->
+  <g font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13.5" font-weight="600" text-anchor="middle">
+    <rect x="92" y="218" width="154" height="38" rx="10" fill="#0e1522" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="169" y="242" fill="#38bdf8">/operator</text>
+
+    <rect x="260" y="218" width="144" height="38" rx="10" fill="#0e1522" stroke="#34d399" stroke-opacity="0.4"/>
+    <text x="332" y="242" fill="#34d399">/offload</text>
+
+    <rect x="418" y="218" width="194" height="38" rx="10" fill="#0e1522" stroke="#a78bfa" stroke-opacity="0.4"/>
+    <text x="515" y="242" fill="#a78bfa">/visual-html-report</text>
+
+    <rect x="626" y="218" width="154" height="38" rx="10" fill="#0e1522" stroke="#fbbf24" stroke-opacity="0.4"/>
+    <text x="703" y="242" fill="#fbbf24">/x-playbook</text>
+
+    <rect x="794" y="218" width="176" height="38" rx="10" fill="#0e1522" stroke="#fb7185" stroke-opacity="0.4"/>
+    <text x="882" y="242" fill="#fb7185">/audit-before-run</text>
+
+    <rect x="984" y="218" width="160" height="38" rx="10" fill="#0e1522" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="1064" y="242" fill="#eef4fc">/security-audit</text>
+  </g>
+
+  <!-- Footer tagline -->
+  <text x="600" y="290" fill="#6b7f99" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13" text-anchor="middle">MIT License  •  Zero Telemetry  •  89 Automated Tests  •  by @Mr_Godot</text>
+</svg>
