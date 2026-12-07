@@ -24,9 +24,9 @@ Options:
   --all              Install/uninstall all skills (default)
   --harness <name>   Target skill directory: auto (default), claude, codex, gemini, agents, all
   --bin-dir <path>   Directory for companion CLIs from skills/*/bin/ (default: ~/.local/bin)
-  --copy             Copy files instead of symlinking
+  --copy             Copy skill directories instead of symlinking
   --dry-run          Print actions without modifying the filesystem
-  --uninstall        Remove installed skill links/files and companion CLI links
+  --uninstall        Remove installed skill links/directories and companion CLI links
   -h, --help         Show this help
 EOF
 }
@@ -162,7 +162,7 @@ esac
 install_skill() {
   local skill="$1"
   local src_dir="${SKILLS_ROOT}/${skill}"
-  local base target md_file md_name bin_file bin_name cli_target
+  local base target bin_file bin_name cli_target
 
   for base in "${BASE_DIRS[@]}"; do
     target="${base}/${skill}"
@@ -171,28 +171,24 @@ install_skill() {
         run_cmd rm "$target"
         echo "Removed symlink: ${target}"
       elif [[ -d "$target" ]]; then
-        for md_file in "${src_dir}"/*.md; do
-          [[ -e "$md_file" ]] || continue
-          md_name="$(basename "$md_file")"
-          [[ "$md_name" == "README.md" ]] && continue
-          if [[ -e "${target}/${md_name}" || -L "${target}/${md_name}" ]]; then
-            run_cmd rm "${target}/${md_name}"
-          fi
-        done
-        echo "Removed skill files for '${skill}' from: ${target}"
+        run_cmd rm -rf "$target"
+        echo "Removed copied skill directory: ${target}"
       fi
     else
-      run_cmd mkdir -p "$target"
-      for md_file in "${src_dir}"/*.md; do
-        [[ -e "$md_file" ]] || continue
-        md_name="$(basename "$md_file")"
-        [[ "$md_name" == "README.md" ]] && continue
-        if [[ "$MODE" == "copy" ]]; then
-          run_cmd cp "$md_file" "${target}/${md_name}"
-        else
-          run_cmd ln -sfn "$md_file" "${target}/${md_name}"
+      run_cmd mkdir -p "$base"
+      if [[ "$MODE" == "copy" ]]; then
+        if [[ -L "$target" ]]; then
+          run_cmd rm "$target"
         fi
-      done
+        run_cmd mkdir -p "$target"
+        run_cmd rsync -a --exclude='tests' --exclude='.DS_Store' "${src_dir}/" "${target}/"
+      else
+        if [[ -d "$target" && ! -L "$target" ]]; then
+          echo "Note: ${target} exists as a real directory; pass --copy to update it in place or move it aside first." >&2
+          continue
+        fi
+        run_cmd ln -sfn "$src_dir" "$target"
+      fi
       echo "Installed skill '${skill}' (${MODE}) -> ${target}"
     fi
   done

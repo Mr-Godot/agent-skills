@@ -35,15 +35,33 @@ while IFS= read -r json_file; do
   echo "  OK ${json_file}"
 done < <(find skills -name "*.json" | sort)
 
-echo "3. Running unit tests across all skills..."
+echo "3. Running Python unit tests across all skills..."
 for test_dir in skills/*/tests; do
   [[ -d "$test_dir" ]] || continue
   echo "  Testing ${test_dir}..."
   python3 -m unittest discover -s "$test_dir" -v
 done
 
-echo "4. Checking shell script syntax..."
-bash -n install.sh
-bash -n scripts/check.sh
+echo "4. Running Node.js tests (if node is available)..."
+if command -v node >/dev/null 2>&1; then
+  for skill_dir in skills/*; do
+    shopt -s nullglob
+    cjs_tests=("${skill_dir}"/*.test.cjs)
+    shopt -u nullglob
+    if [[ ${#cjs_tests[@]} -gt 0 ]]; then
+      echo "  Testing ${skill_dir} (${#cjs_tests[@]} Node test file(s))..."
+      node --test "${cjs_tests[@]}"
+    fi
+  done
+else
+  echo "  Skipping Node.js tests (node not installed)."
+fi
+
+echo "5. Checking shell script syntax across repository..."
+while IFS= read -r sh_file; do
+  [[ -z "$sh_file" ]] && continue
+  bash -n "$sh_file"
+  echo "  OK ${sh_file}"
+done < <(find . -maxdepth 4 -name "*.sh" -not -path "./.git/*" | sort)
 
 echo "All checks passed."
