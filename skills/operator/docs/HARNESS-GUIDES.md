@@ -22,13 +22,13 @@
 
 ```bash
 # Auto-detect all installed harness config folders:
-./install.sh
+./install.sh --skill operator
 
 # Or target a specific harness:
-./install.sh --harness claude
-./install.sh --harness codex
-./install.sh --harness gemini
-./install.sh --harness agents
+./install.sh --skill operator --harness claude
+./install.sh --skill operator --harness codex
+./install.sh --skill operator --harness gemini
+./install.sh --skill operator --harness agents
 ```
 
 ## Choosing an operator vs builder split
