@@ -12,6 +12,7 @@ All notable changes to `Mr-Godot/agent-skills` are documented here.
 - **`/security-audit`** (`skills/security-audit/`): full source-first defensive security audit skill (guidance mode + 6-phase audit mode, 10 domain companion guides, strict JSON schema and coverage-ledger validators with 65 Node.js tests).
 
 ### Changed
+- Renamed `skills/operator` to `skills/operator-herdr` (`/operator-herdr`) for immediate clarity when browsing the catalog.
 - Upgraded `install.sh` to install complete skill packages (preserving companion scripts, validators, schemas, and docs).
 - Upgraded `scripts/check.sh` to run Python `unittest`, Node.js `node --test`, frontmatter validation, JSON validation, and shell syntax checks across all skills.
 

@@ -1,4 +1,4 @@
-# `/operator`: Herdr project session operator
+# `/operator-herdr`: Herdr project session operator
 
 **Part of [`Mr-Godot/agent-skills`](../../README.md).** Multi-agent project session operator skill, field manual, and CLI for [Herdr](https://herdr.dev).
 
@@ -47,7 +47,7 @@ Requirements: [Herdr](https://herdr.dev) (`herdr` on `PATH`, tested on `0.9.5+`)
 ```bash
 git clone https://github.com/Mr-Godot/agent-skills.git
 cd agent-skills
-./install.sh --skill operator
+./install.sh --skill operator-herdr
 ```
 
 Initialize a project profile, verify it, and launch its Herdr session:
@@ -59,7 +59,7 @@ herdr-operator doctor acme-app
 herdr-operator up acme-app
 ```
 
-Inside the operator pane, invoke `/operator` (or tell your agent to read `SKILL.md`). It verifies `HERDR_ENV=1`, inspects `$HERDR_SESSION`, reports area status and dirty git state, and waits for your objective.
+Inside the operator pane, invoke `/operator-herdr` (or tell your agent to read `SKILL.md`). It verifies `HERDR_ENV=1`, inspects `$HERDR_SESSION`, reports area status and dirty git state, and waits for your objective.
 
 ## Works with any AI harness
 
@@ -67,11 +67,11 @@ Inside the operator pane, invoke `/operator` (or tell your agent to read `SKILL.
 
 | # | Harness | Skill directory | Install flag |
 |---|---|---|---|
-| 1 | Claude Code | `~/.claude/skills/operator` | `./install.sh --skill operator --harness claude` |
-| 2 | Codex CLI | `~/.codex/skills/operator` | `./install.sh --skill operator --harness codex` |
-| 3 | Antigravity (`agy`) / Gemini CLI | `~/.gemini/config/skills/operator` | `./install.sh --skill operator --harness gemini` |
-| 4 | Shared agent standard (`.agents`) | `~/.agents/skills/operator` | `./install.sh --skill operator --harness agents` |
-| 5 | All detected harnesses (default) | All existing directories above | `./install.sh --skill operator` |
+| 1 | Claude Code | `~/.claude/skills/operator-herdr` | `./install.sh --skill operator-herdr --harness claude` |
+| 2 | Codex CLI | `~/.codex/skills/operator-herdr` | `./install.sh --skill operator-herdr --harness codex` |
+| 3 | Antigravity (`agy`) / Gemini CLI | `~/.gemini/config/skills/operator-herdr` | `./install.sh --skill operator-herdr --harness gemini` |
+| 4 | Shared agent standard (`.agents`) | `~/.agents/skills/operator-herdr` | `./install.sh --skill operator-herdr --harness agents` |
+| 5 | All detected harnesses (default) | All existing directories above | `./install.sh --skill operator-herdr` |
 
 Want copies instead of symlinks? Add `--copy`. Preview first with `--dry-run`. Remove cleanly with `./install.sh --uninstall`.
 
@@ -135,7 +135,7 @@ Full runbooks live in [docs/STATE-MACHINE.md](docs/STATE-MACHINE.md).
 Run the unit test suite (Python 3.9+, stdlib only):
 
 ```bash
-python3 -m unittest discover -s skills/operator/tests -v
+python3 -m unittest discover -s skills/operator-herdr/tests -v
 ```
 
 Contributions are welcome. Read [CONTRIBUTING.md](../../CONTRIBUTING.md) and [SECURITY.md](../../SECURITY.md) before opening a pull request.

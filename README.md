@@ -21,7 +21,7 @@ They are **cross-harness** (Claude Code, Codex CLI, Antigravity, Gemini CLI, Gro
 
 | # | If you want to... | Skill | Jump to story |
 |---|---|---|---|
-| 1 | Run 3 to 6 coding agents in parallel inside one terminal session without them stepping on each other | `/operator` | [Read story](#1-operator-multi-agent-session-operator-for-herdr) |
+| 1 | Run 3 to 6 coding agents in parallel inside one terminal session without them stepping on each other | `/operator-herdr` | [Read story](#1-operator-herdr-multi-agent-session-operator-for-herdr) |
 | 2 | Run heavy builds, audits, or refactors on Google Colab VMs using your subscription instead of melting your laptop | `/offload` | [Read story](#2-offload-run-heavy-agent-jobs-on-ephemeral-google-colab-vms) |
 | 3 | Stop agents from writing 4-page walls of text and get clean, visual dark HTML reports instead | `/visual-html-report` | [Read story](#3-visual-html-report-visual-first-dark-html-reports) |
 | 4 | Review X (Twitter) posts and launch plans against the real 2026 algorithm weights instead of recycled 2023 advice | `/x-playbook` | [Read story](#4-x-playbook-code-grounded-x-twitter-strategy-and-draft-linter) |
@@ -32,17 +32,17 @@ They are **cross-harness** (Claude Code, Codex CLI, Antigravity, Gemini CLI, Gro
 
 ## The skills
 
-### 1. `/operator`: Multi-Agent Session Operator for [Herdr](https://herdr.dev)
+### 1. `/operator-herdr`: Multi-Agent Session Operator for [Herdr](https://herdr.dev)
 
 **Why I built it.** Once you run three or four coding agents at the same time (say Codex on a backend, Claude on the frontend, Gemini on docs), the real bottleneck stops being code generation and becomes coordination. Agents silently stall on a folder-trust dialog while looking `idle`. Two agents edit the same repo and corrupt each other with `git stash`. Worst of all, an agent in Project A accidentally spawns or prompts a pane inside Project B.
 
-**What it solves.** `/operator` turns one agent into a calm session operator scoped strictly to its own `$HERDR_SESSION`. It maps Herdr's raw status plus live terminal output into 9 clear states (`READY`, `ACTIVE`, `WAITING_BG`, `FINISHED_ASK`, `STALE`, `STUCK`, `BLOCKED_QUESTION`, `BLOCKED_DIALOG`, `UNKNOWN`), enforces Git worktrees for parallel edits, never auto-approves security or trust dialogs, and ships with 21 real-world failure modes and fixes (`LESSONS.md`) plus a zero-dependency Python CLI (`herdr-operator`) that blocks cross-session mistakes at the CLI level.
+**What it solves.** `/operator-herdr` turns one agent into a calm session operator scoped strictly to its own `$HERDR_SESSION`. It maps Herdr's raw status plus live terminal output into 9 clear states (`READY`, `ACTIVE`, `WAITING_BG`, `FINISHED_ASK`, `STALE`, `STUCK`, `BLOCKED_QUESTION`, `BLOCKED_DIALOG`, `UNKNOWN`), enforces Git worktrees for parallel edits, never auto-approves security or trust dialogs, and ships with 21 real-world failure modes and fixes (`LESSONS.md`) plus a zero-dependency Python CLI (`herdr-operator`) that blocks cross-session mistakes at the CLI level.
 
 **Try saying:**
-> `/operator`
+> `/operator-herdr`
 > "Add a `backend` Codex specialist in a separate worktree, give it the API migration brief, and watch it until tests pass."
 
-**Included:** [README](skills/operator/README.md) | [SKILL.md](skills/operator/SKILL.md) | [21 Field Lessons](skills/operator/LESSONS.md) | [`herdr-operator` CLI](skills/operator/bin/herdr-operator) | [Architecture & State Machine Docs](skills/operator/docs/STATE-MACHINE.md)
+**Included:** [README](skills/operator-herdr/README.md) | [SKILL.md](skills/operator-herdr/SKILL.md) | [21 Field Lessons](skills/operator-herdr/LESSONS.md) | [`herdr-operator` CLI](skills/operator-herdr/bin/herdr-operator) | [Architecture & State Machine Docs](skills/operator-herdr/docs/STATE-MACHINE.md)
 
 ---
 
@@ -131,7 +131,7 @@ cd agent-skills
 ./install.sh
 
 # Or install only the skills you want
-./install.sh --skill operator --skill visual-html-report
+./install.sh --skill operator-herdr --skill visual-html-report
 ```
 
 Add `--dry-run` to preview without changing files, `--copy` to copy instead of symlinking, or `--uninstall` to remove cleanly.

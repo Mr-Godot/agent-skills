@@ -35,23 +35,23 @@
 
   <!-- 6 Skill Pills -->
   <g font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="13.5" font-weight="600" text-anchor="middle">
-    <rect x="92" y="218" width="154" height="38" rx="10" fill="#0e1522" stroke="#38bdf8" stroke-opacity="0.4"/>
-    <text x="169" y="242" fill="#38bdf8">/operator</text>
+    <rect x="66" y="218" width="174" height="38" rx="10" fill="#0e1522" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="153" y="242" fill="#38bdf8">/operator-herdr</text>
 
-    <rect x="260" y="218" width="144" height="38" rx="10" fill="#0e1522" stroke="#34d399" stroke-opacity="0.4"/>
-    <text x="332" y="242" fill="#34d399">/offload</text>
+    <rect x="254" y="218" width="136" height="38" rx="10" fill="#0e1522" stroke="#34d399" stroke-opacity="0.4"/>
+    <text x="322" y="242" fill="#34d399">/offload</text>
 
-    <rect x="418" y="218" width="194" height="38" rx="10" fill="#0e1522" stroke="#a78bfa" stroke-opacity="0.4"/>
-    <text x="515" y="242" fill="#a78bfa">/visual-html-report</text>
+    <rect x="404" y="218" width="194" height="38" rx="10" fill="#0e1522" stroke="#a78bfa" stroke-opacity="0.4"/>
+    <text x="501" y="242" fill="#a78bfa">/visual-html-report</text>
 
-    <rect x="626" y="218" width="154" height="38" rx="10" fill="#0e1522" stroke="#fbbf24" stroke-opacity="0.4"/>
-    <text x="703" y="242" fill="#fbbf24">/x-playbook</text>
+    <rect x="612" y="218" width="150" height="38" rx="10" fill="#0e1522" stroke="#fbbf24" stroke-opacity="0.4"/>
+    <text x="687" y="242" fill="#fbbf24">/x-playbook</text>
 
-    <rect x="794" y="218" width="176" height="38" rx="10" fill="#0e1522" stroke="#fb7185" stroke-opacity="0.4"/>
-    <text x="882" y="242" fill="#fb7185">/audit-before-run</text>
+    <rect x="776" y="218" width="178" height="38" rx="10" fill="#0e1522" stroke="#fb7185" stroke-opacity="0.4"/>
+    <text x="865" y="242" fill="#fb7185">/audit-before-run</text>
 
-    <rect x="984" y="218" width="160" height="38" rx="10" fill="#0e1522" stroke="#38bdf8" stroke-opacity="0.4"/>
-    <text x="1064" y="242" fill="#eef4fc">/security-audit</text>
+    <rect x="968" y="218" width="166" height="38" rx="10" fill="#0e1522" stroke="#38bdf8" stroke-opacity="0.4"/>
+    <text x="1051" y="242" fill="#eef4fc">/security-audit</text>
   </g>
 
   <!-- Footer tagline -->
